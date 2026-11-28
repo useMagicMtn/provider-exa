@@ -38,10 +38,10 @@ async fn main() -> Result<()> {
         }) => {
             let response = provider
                 .search(&SearchRequest {
-                    query,
                     max_results,
                     include_domains: include_domain,
                     exclude_domains: exclude_domain,
+                    ..SearchRequest::new(query)
                 })
                 .await?;
             println!("{}", serde_json::to_string_pretty(&response)?);
