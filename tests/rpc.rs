@@ -27,6 +27,7 @@ fn discovers_and_dispatches_search_without_credentials_over_persistent_rpc() {
             request: SearchRequest::new("query"),
         },
         Operation::SandboxCreate {
+            egress: magicmtn_sdk::computer::EgressPolicy::Unrestricted,
             template: "test".into(),
             ttl_seconds: None,
         },

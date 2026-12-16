@@ -6,12 +6,12 @@ portable web search for MagicMtn agents.
 ## Build from source
 
 Use a Rust toolchain supporting edition 2024. Keep this repository beside a
-`magicmtn` checkout containing `SearchEngineBackend` and the `run_search` provider
+`provider-sdk` checkout containing `SearchEngineBackend` and the `run_search` provider
 runner:
 
 ```text
 workspace/
-├── magicmtn/
+├── provider-sdk/
 └── provider-exa/
 ```
 
