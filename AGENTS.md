@@ -6,13 +6,13 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup, search semantics, and the RPC
 
 - Keep request validation, HTTP transport, filtering, and response mapping in `src/search.rs`. Test them with the loopback server in `tests/search.rs`.
 - Keep public exports in `src/lib.rs`. Preserve library builds with default features disabled.
-- Keep CLI parsing and the SDK’s `run_search` entry point in `src/main.rs`. Test the executable and SDK host in `tests/rpc.rs`.
+- Keep `src/main.rs` limited to the SDK’s persistent RPC runner. MagicMtn calls the provider through `SearchEngineBackend`. Do not add a standalone CLI. Test the provider process and SDK host in `tests/rpc.rs`.
 
 ## Compatibility and privacy
 
 - Preserve the provider ID `exa`, the `search` capability, and the SDK protocol. Discovery and shutdown must work without credentials or network access.
-- Reserve stdout for RPC frames or CLI JSON. Send diagnostics to stderr. Never log keys, queries, upstream bodies, or raw transport errors.
-- Keep credentials on the provider host. Use the MagicMtn credential broker and `ProviderSetup` for account configuration. Separate secrets from nonsecret options and preserve account identity when rotating keys.
+- Reserve stdout for RPC frames. Send diagnostics to stderr. Never log keys, queries, upstream bodies, or raw transport errors.
+- Keep credentials on the provider host. Use the SDK’s `run_credentialed_with_setup` runner and the MagicMtn credential broker. Return the Exa team ID from `ProviderSetup` so the host can preserve account identity when rotating keys. Never read keys from the environment or request arguments.
 - Require HTTPS except for loopback HTTP tests. Keep redirects and automatic retries disabled. Preserve connection and request deadlines, response size bounds, and the excerpt limit.
 - Match hostnames and subdomains at label boundaries. Apply exclusions before limiting ranked results. Return source excerpts and typed errors. Only a successful search with no matches returns an empty list.
 
@@ -28,6 +28,8 @@ cargo check --locked --lib --no-default-features
 ```
 
 Use mock HTTP and subprocess tests for routine validation. Report live Exa calls separately. For documentation changes, verify commands, examples, links, and paths against the implementation.
+
+For changes to the RPC contract or packaging, run the [native package test](CONTRIBUTING.md#test-the-native-package).
 
 ## Repository conventions
 

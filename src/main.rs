@@ -1,51 +1,44 @@
-use anyhow::Result;
-use clap::{Parser, Subcommand};
+use std::sync::Arc;
+
+use anyhow::{Result, bail, ensure};
 use magicmtn_provider_exa::{ExaProvider, VERSION};
-use magicmtn_sdk::{SearchEngineBackend, SearchRequest};
-
-#[derive(Parser)]
-#[command(version, about = "Exa search provider for MagicMtn")]
-struct Cli {
-    #[command(subcommand)]
-    command: Option<Command>,
-}
-
-#[derive(Subcommand)]
-enum Command {
-    /// Search the web and print ranked sources as JSON
-    Search {
-        query: String,
-        #[arg(long, default_value_t = 10)]
-        max_results: u32,
-        #[arg(long)]
-        include_domain: Vec<String>,
-        #[arg(long)]
-        exclude_domain: Vec<String>,
-    },
-}
+use magicmtn_provider_framework::run_credentialed_with_setup;
+use magicmtn_sdk::plugin::{Capabilities, CredentialSpec, Operation, Value};
+use magicmtn_sdk::provider_setup::SetupSpec;
+use magicmtn_sdk::{BoxFuture, SearchEngineBackend};
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
-    let cli = Cli::parse();
-    let provider = ExaProvider::from_env()?;
-    match cli.command {
-        None => magicmtn_provider_framework::run_search("exa", VERSION, provider).await,
-        Some(Command::Search {
-            query,
-            max_results,
-            include_domain,
-            exclude_domain,
-        }) => {
-            let response = provider
-                .search(&SearchRequest {
-                    max_results,
-                    include_domains: include_domain,
-                    exclude_domains: exclude_domain,
-                    ..SearchRequest::new(query)
+    ensure!(
+        std::env::args_os().nth(1).is_none(),
+        "Exa accepts only RPC requests from a MagicMtn host"
+    );
+    run_credentialed_with_setup(
+        "exa",
+        VERSION,
+        Capabilities::search(),
+        CredentialSpec {
+            fields: vec!["EXA_API_KEY".into()],
+        },
+        SetupSpec {
+            options: Default::default(),
+        },
+        |credential| async move {
+            let provider = Arc::new(ExaProvider::from_credential(&credential)?);
+            let backend = Arc::clone(&provider);
+            let dispatch = move |operation| -> BoxFuture<'static, Value> {
+                let provider = Arc::clone(&provider);
+                Box::pin(async move {
+                    match operation {
+                        Operation::Search { request } => {
+                            provider.search(&request).await.map(Value::Search)
+                        }
+                        _ => bail!("unsupported Exa operation"),
+                    }
                 })
-                .await?;
-            println!("{}", serde_json::to_string_pretty(&response)?);
-            Ok(())
-        }
-    }
+            };
+            Ok((backend, dispatch))
+        },
+    )
+    .await
 }

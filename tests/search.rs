@@ -1,8 +1,10 @@
+use axum::Router;
+use axum::body::Bytes;
 use axum::http::{HeaderMap, StatusCode};
-use axum::routing::post;
-use axum::{Json, Router};
+use axum::routing::{get, post};
 use magicmtn_provider_exa::ExaProvider;
 use magicmtn_sdk::plugin::{ErrorCode, ProviderError};
+use magicmtn_sdk::provider_setup::ProviderSetup;
 use magicmtn_sdk::{SearchEngineBackend, SearchRequest};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -17,22 +19,21 @@ struct Server {
 impl Server {
     async fn start(status: StatusCode, body: String, headers: HeaderMap) -> Self {
         let (sender, requests) = mpsc::unbounded_channel();
-        let app = Router::new().route(
-            "/search",
-            post(
-                move |request_headers: HeaderMap, Json(request): Json<Value>| {
-                    let sender = sender.clone();
-                    let body = body.clone();
-                    let headers = headers.clone();
-                    async move {
-                        sender
-                            .send((request_headers, request))
-                            .expect("record request");
-                        (status, headers, body)
-                    }
-                },
-            ),
-        );
+        let handler = move |request_headers: HeaderMap, data: Bytes| {
+            let request = if data.is_empty() {
+                Value::Null
+            } else {
+                serde_json::from_slice(&data).expect("JSON request")
+            };
+            sender
+                .send((request_headers, request))
+                .expect("record request");
+            let response = (status, headers.clone(), body.clone());
+            async move { response }
+        };
+        let app = Router::new()
+            .route("/search", post(handler.clone()))
+            .route("/websets/v0/teams/me", get(handler));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
             .expect("bind mock API");
@@ -74,6 +75,61 @@ fn assert_error(error: anyhow::Error, code: ErrorCode, retryable: bool) {
     assert_eq!(error.retryable, retryable);
     assert!(!error.message.contains("test-secret"));
     assert!(!error.message.contains("private-query"));
+}
+
+#[tokio::test]
+async fn setup_and_verification_return_the_same_team_across_key_rotation() {
+    let mut server = Server::json(json!({
+        "object": "team", "id": "team_123", "name": "Example"
+    }))
+    .await;
+    for key in ["test-secret", "rotated-secret"] {
+        let provider = ExaProvider::new(server.root.clone(), Some(key.into())).unwrap();
+        let connection = provider.configure(&Default::default()).await.unwrap();
+        assert_eq!(connection.account, "team_123");
+        assert!(connection.configuration.is_empty());
+        assert_eq!(provider.verify().await.unwrap(), connection.account);
+        for _ in 0..2 {
+            let (headers, body) = server.requests.try_recv().unwrap();
+            assert_eq!(headers["x-api-key"], key);
+            assert!(body.is_null());
+        }
+    }
+    assert!(server.requests.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn setup_rejects_invalid_team_responses_and_never_returns_the_key_as_identity() {
+    for body in [
+        json!({"object": "team", "id": ""}),
+        json!({"object": "team", "id": "test-secret"}),
+        json!({"object": "key", "id": "key_1"}),
+        json!({"object": "team", "id": "team with spaces"}),
+        json!({"object": "team", "id": "a".repeat(513)}),
+        json!({"object": "team"}),
+    ] {
+        let server = Server::json(body).await;
+        assert_error(
+            server.provider().verify().await.unwrap_err(),
+            ErrorCode::UpstreamUnavailable,
+            false,
+        );
+    }
+    let server = Server::start(
+        StatusCode::UNAUTHORIZED,
+        "test-secret".into(),
+        HeaderMap::new(),
+    )
+    .await;
+    assert_error(
+        server
+            .provider()
+            .configure(&Default::default())
+            .await
+            .unwrap_err(),
+        ErrorCode::InvalidRequest,
+        false,
+    );
 }
 
 #[tokio::test]
@@ -272,7 +328,7 @@ async fn redirects_do_not_forward_credentials() {
 }
 
 #[tokio::test]
-async fn credentials_are_required_only_for_search() {
+async fn missing_credentials_prevent_upstream_requests() {
     let mut server = Server::json(json!({"results": []})).await;
     let provider =
         ExaProvider::new(server.root.clone(), None).expect("credential-free construction");
@@ -281,6 +337,11 @@ async fn credentials_are_required_only_for_search() {
             .search(&SearchRequest::new("query"))
             .await
             .expect_err("missing key"),
+        ErrorCode::InvalidRequest,
+        false,
+    );
+    assert_error(
+        provider.verify().await.expect_err("missing key"),
         ErrorCode::InvalidRequest,
         false,
     );

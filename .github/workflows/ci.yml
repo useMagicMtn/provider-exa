@@ -19,3 +19,7 @@ jobs:
       - run: cargo check --locked --lib --no-default-features
       - name: Check the source package license
         run: cargo package --locked --list | grep -Fx LICENSE
+      - name: Test the native package with the SDK host
+        run: |
+          ./package.sh
+          cargo test --locked --test rpc native_archive -- --ignored

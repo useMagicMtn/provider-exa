@@ -9,14 +9,6 @@ Run these commands from the repository root.
 ```sh
 rustup component add rustfmt clippy
 cargo build --locked
-cargo run --locked -- search --help
-```
-
-To install and check the standalone command without making a search, run the following commands.
-
-```sh
-cargo install --locked --path .
-magicmtn-provider-exa search --help
 ```
 
 ## Run checks
@@ -32,11 +24,11 @@ The tests use loopback HTTP servers and local subprocesses. They need no Exa acc
 
 ## Change search behavior
 
-Follow the [Google Rust Style Guide](https://google.github.io/styleguide/rustguide.html). Keep the CLI and the Rust library on the same search implementation.
+Follow the [Google Rust Style Guide](https://google.github.io/styleguide/rustguide.html). MagicMtn’s control plane sends search requests through the SDK. Keep the implementation in the library so the provider process and embedded hosts share the same behavior.
 
 - [src/search.rs](src/search.rs) implements `SearchEngineBackend`. It calls [Exa Search](https://exa.ai/docs/reference/search) with `type: auto`, `numResults`, domain filters, and `contents.highlights: true`. Cover changes to the outgoing request and returned sources in [tests/search.rs](tests/search.rs).
 - [src/lib.rs](src/lib.rs) exports `ExaProvider` and the package version. The default `plugin` feature adds the executable.
-- [src/main.rs](src/main.rs) parses CLI arguments and hands persistent RPC to the SDK’s `run_search` runner. Cover CLI output, discovery, dispatch, and shutdown in [tests/rpc.rs](tests/rpc.rs).
+- [src/main.rs](src/main.rs) starts the SDK’s persistent RPC runner. Cover discovery, dispatch, and shutdown in [tests/rpc.rs](tests/rpc.rs).
 
 Accept a nonblank query and 1–100 results, with 10 by default. Normalize case and internationalized domain names. Check returned URLs at hostname label boundaries, including subdomains. Exclusions take priority. Preserve Exa’s ranking and apply the result limit after filtering.
 
@@ -48,16 +40,28 @@ Keep the 10-second connect timeout and 60-second request deadline. Disable redir
 
 ## Check the provider protocol
 
-Start the executable without arguments to serve newline-delimited JSON over stdin and stdout. This protocol v1 exchange checks discovery and shutdown without credentials or network access.
+The control plane launches the provider and sends newline-delimited JSON over stdin. The native package uses the SDK’s credentialed protocol v4. Send a discovery startup frame to inspect the manifest without credentials or network access.
 
 ```sh
 cargo run --locked --quiet <<'RPC'
-{"id":1,"protocol_version":1,"provider":"exa","operation":{"name":"describe"}}
-{"id":2,"protocol_version":1,"provider":"exa","operation":{"name":"shutdown"}}
+{"id":1,"protocol_version":4,"provider":"exa","credential":null,"verify_account":false}
 RPC
 ```
 
-Expect two replies with matching IDs. The first advertises `capabilities.search` and the second returns `done`. Search requests use the `search` operation and return the SDK’s `search` value kind. Send diagnostics to stderr.
+Expect a single description advertising `search`, setup with no options, and the required `EXA_API_KEY` field. The SDK credential broker supplies the key in the startup frame for an authenticated session. Keep stdout reserved for RPC frames.
+
+The framework calls `ProviderSetup` for configuration and verification. Both read [Exa team information](https://exa.ai/docs/websets/api/teams/get-team-info) with an 8-second timeout and return the team ID so the host can check account continuity across rotations. A search session skips this lookup. The provider dispatches `Operation::Search` to `SearchEngineBackend::search` and returns `Value::Search`.
+
+## Test the native package
+
+On macOS or Linux with Python 3.11 or later, build a native archive and test it with the SDK host.
+
+```sh
+./package.sh
+cargo test --locked --test rpc native_archive -- --ignored
+```
+
+The archive in `dist/` contains the provider executable, a checksum manifest, and the Apache license. The test installs it in a temporary registry, admits a synthetic credential, and checks search dispatch with an invalid query that stops before any HTTP request.
 
 ## Embed the library
 
