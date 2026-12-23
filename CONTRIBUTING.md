@@ -1,37 +1,25 @@
-# Contributing
-
-Thanks for contributing to the Exa provider. Keep changes focused on useful,
-portable web search for MagicMtn agents.
+# Contributing to the Exa provider
 
 ## Build from source
 
-Use a Rust toolchain supporting edition 2024. Keep this repository beside a
-`provider-sdk` checkout containing `SearchEngineBackend` and the `run_search` provider
-runner:
+Use [stable Rust](https://rustup.rs/) with rustfmt, Clippy, and a native linker. Cargo downloads the MagicMtn SDK and provider framework from crates.io at the versions in `Cargo.lock`. If an existing checkout has SDK overrides in `.cargo/config.toml`, move those overrides aside before running locked builds.
 
-```text
-workspace/
-├── provider-sdk/
-└── provider-exa/
-```
-
-From `provider-exa`, configure the SDK paths and build the executable:
+Run these commands from the repository root.
 
 ```sh
-cp .cargo/config.toml.example .cargo/config.toml
-cargo build --locked --release
+rustup component add rustfmt clippy
+cargo build --locked
+cargo run --locked -- search --help
 ```
 
-The executable is `target/release/magicmtn-provider-exa`. Adjust the paths in
-`.cargo/config.toml` for a different checkout layout. This local configuration is
-ignored; keep reusable dependency configuration in the example file.
+To install and check the standalone command without making a search, run the following commands.
 
-For iteration, `cargo run --locked -- search 'your query'` builds and runs the CLI.
-Set `EXA_API_KEY` in the calling environment for searches against Exa.
+```sh
+cargo install --locked --path .
+magicmtn-provider-exa search --help
+```
 
-## Checks
-
-Run these checks before submitting a code change:
+## Run checks
 
 ```sh
 cargo fmt --check
@@ -40,88 +28,66 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo check --locked --lib --no-default-features
 ```
 
-The tests use loopback HTTP servers and provider subprocesses. They exercise
-request translation, source filtering, response limits, error handling, CLI
-behavior, and compatibility with the SDK host. They run without Exa credentials
-and make no paid API calls. Use `cargo test --locked <test_name>` for a focused
-check. Report live API validation separately from mock tests.
+The tests use loopback HTTP servers and local subprocesses. They need no Exa account and make no paid requests. Run one suite with `cargo test --locked --test search` or `cargo test --locked --test rpc`.
 
-## Code map
+## Change search behavior
 
-| File | Responsibility |
-| --- | --- |
-| `src/lib.rs` | Public provider export and package version |
-| `src/search.rs` | Exa requests, authentication, filtering, excerpts, and errors |
-| `src/main.rs` | Search CLI and persistent provider entry point |
-| `tests/search.rs` | Mock HTTP tests for the search contract and transport |
-| `tests/rpc.rs` | CLI, discovery, RPC dispatch, and SDK host tests |
-| `.cargo/config.toml.example` | Local SDK dependency overrides |
+Follow the [Google Rust Style Guide](https://google.github.io/styleguide/rustguide.html). Keep the CLI and the Rust library on the same search implementation.
 
-Use the [Google Rust Style Guide](https://google.github.io/styleguide/rustguide.html)
-and preserve the library build with default features disabled. Keep provider
-behavior in the library so embedded callers and the executable share it.
+- [src/search.rs](src/search.rs) implements `SearchEngineBackend`. It calls [Exa Search](https://exa.ai/docs/reference/search) with `type: auto`, `numResults`, domain filters, and `contents.highlights: true`. Cover changes to the outgoing request and returned sources in [tests/search.rs](tests/search.rs).
+- [src/lib.rs](src/lib.rs) exports `ExaProvider` and the package version. The default `plugin` feature adds the executable.
+- [src/main.rs](src/main.rs) parses CLI arguments and hands persistent RPC to the SDK’s `run_search` runner. Cover CLI output, discovery, dispatch, and shutdown in [tests/rpc.rs](tests/rpc.rs).
 
-## Search behavior
+Accept a nonblank query and 1–100 results, with 10 by default. Normalize case and internationalized domain names. Check returned URLs at hostname label boundaries, including subdomains. Exclusions take priority. Preserve Exa’s ranking and apply the result limit after filtering.
 
-The provider maps `SearchRequest` to Exa's
-[Search API](https://exa.ai/docs/reference/search) using `type: auto`,
-`numResults`, domain filters, and `contents.highlights: true`.
+Join highlights with a blank line and fall back to source text when highlights are empty. Cap each excerpt at 4,000 Unicode characters. A successful search with no matches returns an empty list.
 
-Filter entries are bare hostnames. Matching normalizes case and internationalized
-names, respects hostname label boundaries, and includes subdomains. Exclusions
-take precedence. Apply the filters to returned URLs before enforcing the result
-limit, preserving Exa's ordering.
+Invalid requests, authentication failures, and exhausted credits return `InvalidRequest`. Transport failures and malformed responses return `UpstreamUnavailable`. Flag transient failures as retryable so the caller can decide whether to retry.
 
-Result content joins source highlights, with source text as a fallback. Keep it
-as source material suitable for citation. Each excerpt is capped at 4,000 Unicode
-characters. A successful search with no matches returns an empty list; failures
-return typed SDK errors.
+Keep the 10-second connect timeout and 60-second request deadline. Disable redirects and automatic retries. Limit upstream bodies to 2 MiB and serialized search results to 768 KiB. The host applies a separate limit to the full RPC frame. Keep credentials, queries, response bodies, and raw transport errors out of diagnostics.
 
-## Provider protocol
+## Check the provider protocol
 
-The executable serves newline-delimited JSON RPC on stdin/stdout when run without
-arguments. Its identity is `exa`, protocol version is `1`, and its manifest
-advertises `capabilities.search: true`. The shared provider framework handles
-discovery, dispatch, and shutdown.
+Start the executable without arguments to serve newline-delimited JSON over stdin and stdout. This protocol v1 exchange checks discovery and shutdown without credentials or network access.
 
-Example search frame:
-
-```json
-{"id":1,"protocol_version":1,"provider":"exa","operation":{"name":"search","arguments":{"request":{"query":"Rust async","max_results":5}}}}
+```sh
+cargo run --locked --quiet <<'RPC'
+{"id":1,"protocol_version":1,"provider":"exa","operation":{"name":"describe"}}
+{"id":2,"protocol_version":1,"provider":"exa","operation":{"name":"shutdown"}}
+RPC
 ```
 
-Search responses use the SDK's `search` value kind. Discovery and shutdown are
-independent of credentials and network access. Reserve stdout for RPC frames or
-CLI JSON results; CLI diagnostics belong on stderr.
+Expect two replies with matching IDs. The first advertises `capabilities.search` and the second returns `done`. Search requests use the `search` operation and return the SDK’s `search` value kind. Send diagnostics to stderr.
 
-## Transport and errors
+## Embed the library
 
-The executable uses `https://api.exa.ai/search`. Embedded callers can supply an
-HTTPS API root or a loopback HTTP endpoint through `ExaProvider::new`.
+Disable default features on the `magicmtn-provider-exa` dependency to omit the executable. In a Tokio application, pass the key supplied by your host to `ExaProvider::new`. The API root must be a bare HTTPS origin. Loopback HTTP is also accepted for tests.
 
-| Setting | Value |
-| --- | --- |
-| Connection timeout | 10 seconds |
-| Request deadline | 60 seconds |
-| Upstream response limit | 2 MiB |
-| Serialized result limit | 768 KiB, within the SDK's 1 MiB RPC frame |
-| Automatic retries and redirects | Disabled |
+```rust
+use magicmtn_provider_exa::ExaProvider;
+use magicmtn_sdk::{SearchEngineBackend, SearchRequest, SearchResponse};
 
-Keep API keys, queries, upstream bodies, and raw transport errors out of
-diagnostics. Invalid requests, authentication failures, and exhausted credits
-map to `InvalidRequest`. Transport and upstream response failures map to
-`UpstreamUnavailable`; transient errors carry retryability information for the
-caller. Consult the mapping in `src/search.rs` when changing error behavior.
+async fn search(api_key: String) -> anyhow::Result<SearchResponse> {
+    let provider = ExaProvider::new("https://api.exa.ai/".parse()?, Some(api_key))?;
+    let mut request = SearchRequest::new("Rust async traits");
+    request.include_domains.push("rust-lang.org".into());
+    provider.search(&request).await
+}
+```
 
-## Submitting changes
+## Test a local SDK change
 
-Describe the user-visible behavior and relevant validation in the pull request.
-Add focused coverage for changes to filters, response translation, or error
-handling. Keep dependency updates deliberate and include `Cargo.lock` when they
-change resolution. Exclude credentials, local Cargo configuration, build output,
-and generated archives from commits.
+For work across repositories, place the [Provider SDK](https://github.com/useMagicMtn/provider-sdk) checkout at `../provider-sdk` or adjust the paths in a local copy of the [Cargo example](.cargo/config.toml.example). Apply the overrides to a single test run, then resolve against crates.io again.
 
-Keep the README focused on user value and usage. Put contributor workflows here
-and agent-specific instructions in `AGENTS.md`. For a release, keep the package
-version, SDK compatibility, license and distribution metadata, and user-facing
-installation instructions consistent with the artifacts being published.
+```sh
+cargo --config .cargo/config.toml.example test
+cargo check
+```
+
+Review `Cargo.lock` before submitting. Both SDK crates should have registry sources and checksums. Leave temporary path overrides out of the pull request.
+
+## Submit a change
+
+Describe the user-visible behavior and the checks you ran. Add a regression test for a fix. Use synthetic queries and credentials in examples and fixtures. Report any live Exa checks separately from the mock tests. Coding agents should also read [AGENTS.md](AGENTS.md).
+
+For packaging changes, run `cargo package --locked` from a clean checkout. Inspect the source archive in `target/package/` for the [Apache 2.0 license](LICENSE), README, and contributor guide. Keep credentials, local Cargo overrides, and generated artifacts out of the archive.

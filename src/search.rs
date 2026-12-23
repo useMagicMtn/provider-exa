@@ -10,7 +10,7 @@ use serde_json::json;
 use url::{Host, Url};
 
 const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
-// Leave room for the RPC envelope within the framework's 1 MiB frame limit.
+// Bound the search payload separately from the host's limit on the full RPC frame.
 const MAX_RESULT_BYTES: usize = 768 * 1024;
 const MAX_CONTENT_CHARS: usize = 4000;
 

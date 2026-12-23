@@ -2,9 +2,25 @@
 name = "magicmtn-provider-exa"
 version = "0.1.0"
 edition = "2024"
+license = "Apache-2.0"
 publish = false
 description = "Exa web search for MagicMtn agents"
+repository = "https://github.com/useMagicMtn/provider-exa"
 readme = "README.md"
+keywords = ["magicmtn", "exa", "search"]
+include = [
+    "/.cargo/config.toml.example",
+    "/.github/assets/*.svg",
+    "/src/**",
+    "/tests/**",
+    "/AGENTS.md",
+    "/Cargo.toml",
+    "/Cargo.lock",
+    "/CONTRIBUTING.md",
+    "/LICENSE",
+    "/README.md",
+    "/rustfmt.toml",
+]
 
 [[bin]]
 name = "magicmtn-provider-exa"

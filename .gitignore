@@ -1,6 +1,8 @@
 /target/
 /dist/
 /.cargo/config.toml
+/.cargo/config.toml.local
+/credentials.json
 .DS_Store
 .env
 .env.*

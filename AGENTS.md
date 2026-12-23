@@ -1,18 +1,24 @@
-# Agent instructions
+# Agent guide for the Exa provider
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup, architecture, protocol details,
-and validation. This package implements MagicMtn's `SearchEngineBackend` using
-Exa and exposes a Rust library, search CLI, and persistent RPC executable.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup, search semantics, and the RPC smoke test. Follow the [Google Rust Style Guide](https://google.github.io/styleguide/rustguide.html).
 
-## Development
+## Where to make changes
 
-- Use the [Google Rust Style Guide](https://google.github.io/styleguide/rustguide.html).
-- Keep search behavior in `src/search.rs`; `src/main.rs` handles CLI and RPC setup.
-- Use the SDK types and shared framework runner for the provider contract.
-- Preserve library use with `--no-default-features`.
-- Keep `.cargo/config.toml`, credentials, `target/`, and `dist/` out of commits.
+- Keep request validation, HTTP transport, filtering, and response mapping in `src/search.rs`. Test them with the loopback server in `tests/search.rs`.
+- Keep public exports in `src/lib.rs`. Preserve library builds with default features disabled.
+- Keep CLI parsing and the SDK’s `run_search` entry point in `src/main.rs`. Test the executable and SDK host in `tests/rpc.rs`.
 
-For code changes, run:
+## Compatibility and privacy
+
+- Preserve the provider ID `exa`, the `search` capability, and the SDK protocol. Discovery and shutdown must work without credentials or network access.
+- Reserve stdout for RPC frames or CLI JSON. Send diagnostics to stderr. Never log keys, queries, upstream bodies, or raw transport errors.
+- Keep credentials on the provider host. Use the MagicMtn credential broker and `ProviderSetup` for account configuration. Separate secrets from nonsecret options and preserve account identity when rotating keys.
+- Require HTTPS except for loopback HTTP tests. Keep redirects and automatic retries disabled. Preserve connection and request deadlines, response size bounds, and the excerpt limit.
+- Match hostnames and subdomains at label boundaries. Apply exclusions before limiting ranked results. Return source excerpts and typed errors. Only a successful search with no matches returns an empty list.
+
+## Validation
+
+Run all four checks after code or dependency changes.
 
 ```sh
 cargo fmt --check
@@ -21,27 +27,11 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo check --locked --lib --no-default-features
 ```
 
-Use mock HTTP and subprocess tests for routine validation. Report live Exa calls
-separately. For documentation-only changes, verify examples, paths, and commands
-against the implementation.
+Use mock HTTP and subprocess tests for routine validation. Report live Exa calls separately. For documentation changes, verify commands, examples, links, and paths against the implementation.
 
-## Compatibility
+## Repository conventions
 
-- Preserve provider identity `exa`, the `search` capability, and the SDK protocol.
-- Keep discovery independent of credentials and network access.
-- Reserve stdout for RPC frames or CLI JSON; send diagnostics to stderr.
-- Keep credentials on the provider host and sanitize transport errors. Never log
-  API keys, queries, or upstream response bodies.
-- Preserve HTTPS validation, disabled redirects and automatic retries, request
-  deadlines, and response bounds that fit within the SDK's RPC frame.
-- Enforce domain filters at hostname label boundaries, including subdomains,
-  with exclusions taking precedence. Preserve ranking and the result limit.
-- Return source excerpts and typed errors. An empty successful result means
-  the search completed with no matches.
-
-## Documentation
-
-Keep `README.md` concise and focused on what users can do. Put setup, testing,
-protocol, and release details in `CONTRIBUTING.md`. Keep instructions grounded in
-the implemented commands and public interfaces. Write feature copy in the present
-tense and omit availability caveats such as "not enabled yet" or "not connected yet".
+- Keep the README focused on users. Put builds, Rust integration, protocol details, tests, and packaging in [CONTRIBUTING.md](CONTRIBUTING.md). Use present tense and one source line per Markdown paragraph or list item.
+- Use fictional examples. Keep customer identifiers and credentials out of code, docs, fixtures, and review text.
+- Keep local Cargo overrides, `target/`, and `dist/` out of commits. Preserve the registry sources in `Cargo.lock` when testing a local SDK.
+- Use Jujutsu (`jj`) for version control. Leave changes uncommitted and unpublished unless asked.

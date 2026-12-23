@@ -5,66 +5,43 @@
   </picture>
 </p>
 
-# MagicMtn Provider for Exa
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/useMagicMtn/provider-exa" alt="Apache 2.0 license"></a>
+  <a href="https://github.com/useMagicMtn/provider-exa/actions/workflows/ci.yml"><img src="https://github.com/useMagicMtn/provider-exa/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://app.codecov.io/gh/useMagicMtn/provider-exa"><img src="https://codecov.io/gh/useMagicMtn/provider-exa/branch/main/graph/badge.svg" alt="Code coverage"></a>
+</p>
 
-Give your agents web search with [Exa](https://exa.ai). Find relevant sources,
-read focused excerpts, and cite the original pages through MagicMtn's
-`SearchEngineBackend` interface.
+<p align="center"><a href="https://magicmtn.ai/registry">Provider Registry</a> &nbsp;•&nbsp; <a href="#search-from-the-command-line">Search example</a> &nbsp;•&nbsp; <a href="CONTRIBUTING.md">Contributing</a></p>
 
-- Ranked results with source URLs, titles, and query-relevant excerpts.
-- Include or exclude domains to focus research on the sources you choose.
-- Use from MagicMtn, the command line, or your own Rust application.
+# Exa provider for MagicMtn
 
-## Get started
+Search the web with [Exa](https://exa.ai) and give your agents ranked sources with titles, URLs, and excerpts they can cite.
 
-Follow the [source build instructions](CONTRIBUTING.md#build-from-source), then
-set your [Exa API key](https://exa.ai/docs/reference/search) in the environment
-where the provider runs:
+## Install
+
+If your registry includes Exa, install the provider with the MagicMtn CLI.
 
 ```sh
-export EXA_API_KEY='your-api-key'
+magic provider install exa
 ```
 
-Search from the command line:
+For the standalone search command, follow the [CLI installation instructions](CONTRIBUTING.md#build-from-source). To use Exa in your own SDK host, see [Embed the library](CONTRIBUTING.md#embed-the-library).
+
+## Search from the command line
+
+Run the standalone command on a host with an [Exa API key](https://exa.ai/docs/reference/search) configured as `EXA_API_KEY`.
 
 ```sh
-./target/release/magicmtn-provider-exa search 'Rust async trait documentation' \
+magicmtn-provider-exa search 'Rust async trait documentation' \
   --max-results 5 \
   --include-domain rust-lang.org \
   --exclude-domain users.rust-lang.org
 ```
 
-The command prints JSON containing a `results` array. Each result has a `url`,
-`title`, and `content` excerpt. Choose 1–100 results (default 10). Repeat either
-domain option to add sources; filters include subdomains, and exclusions take
-precedence.
+This search returns up to five sources from `rust-lang.org` and its subdomains, excluding the user forum. Each entry in the JSON `results` array has a `url`, `title`, and `content` excerpt.
 
-Run the executable without arguments to serve search requests through
-MagicMtn's provider protocol.
-
-## Use from Rust
-
-`ExaProvider` implements the SDK's `SearchEngineBackend` trait:
-
-```rust
-use magicmtn_provider_exa::ExaProvider;
-use magicmtn_sdk::{SearchEngineBackend, SearchRequest};
-
-async fn search() -> anyhow::Result<()> {
-    let provider = ExaProvider::from_env()?;
-    let response = provider.search(&SearchRequest::new("Rust async traits")).await?;
-    for source in response.results {
-        println!("{} — {}", source.title, source.url);
-    }
-    Ok(())
-}
-```
-
-For library embedding, disable default features and use your application's Tokio
-runtime. Credentials stay with the provider through `EXA_API_KEY` or the
-`ExaProvider::new` constructor.
+Choose 1–100 results per search. The default is 10. Repeat either domain option to add more hosts. Exclusions take precedence over inclusions.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, tests, and protocol
-details. Coding agents should also read [AGENTS.md](AGENTS.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development and testing. This provider is licensed under the [Apache License 2.0](LICENSE).
